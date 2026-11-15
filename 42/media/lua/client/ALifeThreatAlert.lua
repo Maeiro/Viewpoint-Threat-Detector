@@ -1743,7 +1743,7 @@ local function uidOf(project, shell)
 end
 
 local function carriesFirearm(project, shell)
-    local relay = project.NPCHitRelay
+    local relay = type(project) == "table" and project.NPCHitRelay or nil
     if type(relay) == "table" and type(relay.carriesFirearm) == "function" then
         local ok, result = pcall(relay.carriesFirearm, shell)
         if ok and result ~= nil then return result == true end
@@ -2503,6 +2503,9 @@ local function scanNearbyThreats()
     compassRange = math.max(0, math.min(MAX_RANGE, compassRange or 0))
     local compassRangeSquared = compassRange * compassRange
     local compassMarkers = {}
+    local banditBrainAPI = rawget(_G, "BanditBrain")
+    local banditDetectionAvailable = type(banditBrainAPI) == "table"
+        and type(banditBrainAPI.Get) == "function"
     local stanceEnabled = {}
     local warnALifeNPCs = false
     for _, stance in ipairs(STANCE_PRIORITY) do
@@ -2530,9 +2533,11 @@ local function scanNearbyThreats()
     local project = ProjectALife
     if type(project) ~= "table" then
         project = nil
-        warnALifeNPCs = false
-        warnCloseHostileAlarm = false
-        compassTracking = false
+        if not banditDetectionAvailable then
+            warnALifeNPCs = false
+            warnCloseHostileAlarm = false
+            compassTracking = false
+        end
     end
     if not warnALifeNPCs and not warnRearZombies and not warnCloseHostileAlarm
             and not warnSprinters and not warnMutants and not warnSprinterAlarm
@@ -2624,6 +2629,14 @@ local function scanNearbyThreats()
     for index = 0, list:size() - 1 do
         local shell = list:get(index)
         if shell ~= nil and not shell:isDead() then
+            local banditBrain
+            if banditDetectionAvailable then
+                local ok, brain = pcall(banditBrainAPI.Get, shell)
+                if ok and type(brain) == "table" and type(brain.program) == "table"
+                        and type(brain.weapons) == "table" then
+                    banditBrain = brain
+                end
+            end
             local x, y, z = shell:getX(), shell:getY(), shell:getZ()
             local dx, dy = x - px, y - py
             local distanceSquared = dx * dx + dy * dy
@@ -2631,7 +2644,7 @@ local function scanNearbyThreats()
                 or ((warnSprinters or warnSprinterAlarm) and not sprinterSameFloorOnly)
                 or ((warnMutants or warnMutantAlarm) and not mutantSettings.sameFloorOnly)
             if nearbyFloor and distanceSquared <= scanRangeSquared then
-                local excluded = isStayWithMeCompanion(shell)
+                local excluded = isStayWithMeCompanion(shell) or banditBrain ~= nil
                 local mutant = isMutant(shell)
                 local specialSettings = mutant and mutantSettings or sprinterSettings
                 local rearCandidate = false
@@ -2687,7 +2700,9 @@ local function scanNearbyThreats()
                     or (compassTracking and distanceSquared <= compassRangeSquared)
                     or closeHostileCandidate
                 local uid
-                if project and (rearCandidate or alifeCandidate or sprinterCandidate
+                if banditBrain then
+                    uid = "bandit:" .. zombieAlertId(shell)
+                elseif project and (rearCandidate or alifeCandidate or sprinterCandidate
                         or sprinterAlarmCandidate) then
                     uid = uidOf(project, shell)
                 end
@@ -2735,10 +2750,18 @@ local function scanNearbyThreats()
                     alarmIDs[zombieAlertId(shell)] = true
                 end
 
-                if not excluded and alifeCandidate and uid ~= nil then
-                    local record = actorFor(project, uid)
-                    if record then
-                        local stance = stanceOf(project, record, player)
+                if alifeCandidate and uid ~= nil and (not excluded or banditBrain ~= nil) then
+                    local record
+                    local stance
+                    if banditBrain then
+                        local hostile = banditBrain.hostileP
+                        if hostile == nil then hostile = banditBrain.hostile end
+                        stance = hostile == true and "hostile" or "friendly"
+                    elseif project then
+                        record = actorFor(project, uid)
+                        if record then stance = stanceOf(project, record, player) end
+                    end
+                    if stance then
                         if compassTracking and distanceSquared <= compassRangeSquared
                                 and STANCES[stance] then
                             compassMarkers[#compassMarkers + 1] = {
@@ -2756,7 +2779,8 @@ local function scanNearbyThreats()
                             local threat = threatsByStance[stance]
                             if threat then
                                 threat.count = threat.count + 1
-                                local factionId, factionName = factionNameFor(project, record)
+                                local factionId, factionName
+                                if record then factionId, factionName = factionNameFor(project, record) end
                                 if factionId and not threat.factions[factionId] then
                                     threat.factions[factionId] = true
                                     threat.factionNames[#threat.factionNames + 1] = factionName
