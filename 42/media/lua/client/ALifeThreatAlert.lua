@@ -13,6 +13,7 @@ local DEFAULT_ALARM_SOUND = 2
 local DEFAULT_CLOSE_HOSTILE_ALARM_SOUND = 1
 local DEFAULT_SPRINTER_ALARM_SOUND = 4
 local DEFAULT_MUTANT_ALARM = { sound = 15, volume = 100 }
+local DEFAULT_BANDIT_ALARM_SOUND = DEFAULT_CLOSE_HOSTILE_ALARM_SOUND
 local DEFAULT_REAR_ZOMBIE_RANGE = 20
 local DEFAULT_SPRINTER_RANGE = 20
 local DEFAULT_SPRINTER_ALARM_DISTANCE = 10
@@ -23,6 +24,7 @@ local DEFAULT_RADIAL_INDICATOR_FAR_OPACITY = 35
 local DEFAULT_ALARM_VOLUME = 200
 local DEFAULT_CLOSE_HOSTILE_ALARM_VOLUME = 100
 local DEFAULT_SPRINTER_ALARM_VOLUME = 100
+local DEFAULT_BANDIT_ALARM_VOLUME = 100
 local DEFAULT_MAX_REAR_ZOMBIE_INDICATORS = 2
 local DEFAULT_MAX_SPRINTER_INDICATORS = 2
 local DEFAULT_ALARM_PREVIEW_KEY = 0
@@ -203,6 +205,65 @@ if PZAPI and PZAPI.ModOptions then
         1,
         DEFAULT_CLOSE_HOSTILE_RANGE,
         "Distance for the separate Hostile A-Life alarm, independent of the regular NPC warning range."
+    )
+
+    modOptions:addTitle("Bandits NPC Threats")
+    modOptions:addTickBox(
+        "EnableBanditWarnings",
+        "Warn about nearby Bandits NPCs",
+        true,
+        "Detects Bandits independently of the A-Life stance alert toggles. Hostile Bandits use Hostile alerts; others use Friendly alerts."
+    )
+    modOptions:addSlider(
+        "BanditWarningDistance",
+        "Bandits warning distance (tiles)",
+        MIN_RANGE,
+        MAX_RANGE,
+        1,
+        DEFAULT_RANGE,
+        "Maximum horizontal distance for Bandits alerts."
+    )
+    modOptions:addTickBox(
+        "BanditSameFloorOnly",
+        "Detect Bandits only on the same floor",
+        true,
+        "When enabled, Bandits on other floors do not trigger alerts."
+    )
+    modOptions:addTickBox(
+        "DisableBanditAlertsInVehicle",
+        "Disable Bandits alerts while inside a vehicle",
+        true,
+        "Suppresses Bandits alert cards and Bandits alarms while you are in a vehicle."
+    )
+    modOptions:addTickBox(
+        "EnableBanditAlarm",
+        "Play a separate alarm for hostile Bandits NPCs",
+        false,
+        "Triggers when a hostile Bandit enters the configured alarm distance. Uses the shared alarm master switch."
+    )
+    modOptions:addSlider(
+        "BanditAlarmDistance",
+        "Bandits alarm distance (tiles)",
+        MIN_CLOSE_HOSTILE_RANGE,
+        MAX_RANGE,
+        1,
+        DEFAULT_CLOSE_HOSTILE_RANGE,
+        "Maximum distance for the separate hostile Bandits alarm."
+    )
+    local banditAlarmSoundOption = modOptions:addComboBox(
+        "BanditAlarmSound",
+        "Bandits alarm sound",
+        "Choose a distinct sound cue for hostile Bandits entering range."
+    )
+    addAlarmSoundOptions(banditAlarmSoundOption, DEFAULT_BANDIT_ALARM_SOUND)
+    modOptions:addSlider(
+        "BanditAlarmVolume",
+        "Bandits alarm volume (%)",
+        0,
+        MAX_ALARM_VOLUME,
+        10,
+        DEFAULT_BANDIT_ALARM_VOLUME,
+        "Volume multiplier for the separate hostile Bandits alarm."
     )
 
     modOptions:addTitle("Rear Zombie Threats")
@@ -536,7 +597,7 @@ if PZAPI and PZAPI.ModOptions then
         "EnableAlarmSound",
         "Play an alarm sound for new threats",
         true,
-        "Master switch for all alarm sounds, including the separate close Hostile A-Life, sprinter and mutant alarms."
+        "Master switch for all alarm sounds, including the separate close Hostile A-Life, Bandits, sprinter and mutant alarms."
     )
     modOptions:addSlider(
         "AlarmVolume",
@@ -551,7 +612,7 @@ if PZAPI and PZAPI.ModOptions then
         "ZombieAlarmOnly",
         "Play the regular alarm only for zombie warnings",
         true,
-        "When enabled, regular A-Life warnings do not trigger the regular alarm. Separate close Hostile A-Life and sprinter alarms are configured independently."
+        "When enabled, regular NPC warnings do not trigger the regular alarm. Separate close Hostile A-Life, Bandits, sprinter and mutant alarms are configured independently."
     )
     modOptions:addTickBox(
         "EnableSprinterAlarm",
@@ -605,6 +666,7 @@ if PZAPI and PZAPI.ModOptions then
     alarmPreviewTypeOption:addItem("Close Hostile A-Life", false)
     alarmPreviewTypeOption:addItem("Sprinter", false)
     alarmPreviewTypeOption:addItem("Mutant", false)
+    alarmPreviewTypeOption:addItem("Bandits", false)
     modOptions:addKeyBind(
         "AlarmPreviewKey",
         "Play alarm preview in-game",
@@ -1339,14 +1401,20 @@ local function updateGlobalAlertDrag()
     end
 end
 
-local function warningRange()
-    local value = tonumber(getOption("WarningDistance", DEFAULT_RANGE))
+local function warningRange(optionId)
+    local value = tonumber(getOption(optionId or "WarningDistance", DEFAULT_RANGE))
     if not value then return DEFAULT_RANGE end
     return math.max(MIN_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
 end
 
 local function closeHostileAlarmRange()
     local value = tonumber(getOption("CloseHostileAlarmDistance", DEFAULT_CLOSE_HOSTILE_RANGE))
+    if not value then return DEFAULT_CLOSE_HOSTILE_RANGE end
+    return math.max(MIN_CLOSE_HOSTILE_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
+end
+
+local function banditAlarmDistance()
+    local value = tonumber(getOption("BanditAlarmDistance", DEFAULT_CLOSE_HOSTILE_RANGE))
     if not value then return DEFAULT_CLOSE_HOSTILE_RANGE end
     return math.max(MIN_CLOSE_HOSTILE_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
 end
@@ -1392,6 +1460,20 @@ local function zombieAlertId(zombie)
     ok, id = pcall(function() return zombie:getOnlineID() end)
     if ok and id ~= nil then return tostring(id) end
     return tostring(zombie)
+end
+
+local function banditBrainOf(zombie)
+    local markerOk, isMarkedBandit = pcall(function()
+        return zombie:getVariableBoolean("Bandit")
+    end)
+    local dataOk, modData = pcall(function() return zombie:getModData() end)
+    local brain = dataOk and type(modData) == "table" and modData.brain or nil
+    if type(brain) == "table" and (type(brain.program) == "table" or brain.id ~= nil) then
+        return brain, true
+    end
+    local isBandit = markerOk and isMarkedBandit == true
+        or dataOk and type(modData) == "table" and modData.brainId ~= nil
+    return nil, isBandit == true
 end
 
 local function rearZombieWarningRange(player)
@@ -1768,6 +1850,8 @@ local sprinterAlarmZombieIDs = {}
 local mutantAlarm = { zombieIDs = {}, previousZombieIDs = {} }
 local closeHostileNPCs = {}
 local lastCloseHostileNPCs = {}
+local banditAlarmNPCs = {}
+local lastBanditAlarmNPCs = {}
 local lastSprinterAlarmZombieIDs = {}
 local errorLogged = false
 
@@ -2497,15 +2581,23 @@ local function scanNearbyThreats()
     sprinterAlarmZombieIDs = {}
     mutantAlarm.zombieIDs = {}
     closeHostileNPCs = {}
+    banditAlarmNPCs = {}
     compassALifeBridge.markers = {}
-    local compassTracking = compassALifeBridge.requested == true
-    local compassRange = compassTracking and tonumber(compassALifeBridge.range) or 0
+    local compassRequested = compassALifeBridge.requested == true
+    local compassALifeTracking = compassALifeBridge.alifeRequested
+    if compassALifeTracking == nil then compassALifeTracking = compassRequested end
+    local compassBanditTracking = compassALifeBridge.banditsRequested
+    if compassBanditTracking == nil then compassBanditTracking = compassRequested end
+    local compassTracking = compassALifeTracking or compassBanditTracking
+    local compassRange = compassALifeTracking and tonumber(
+        compassALifeBridge.alifeRange or compassALifeBridge.range) or 0
     compassRange = math.max(0, math.min(MAX_RANGE, compassRange or 0))
+    local banditCompassRange = compassBanditTracking and tonumber(
+        compassALifeBridge.banditRange or compassALifeBridge.range) or 0
+    banditCompassRange = math.max(0, math.min(MAX_RANGE, banditCompassRange or 0))
     local compassRangeSquared = compassRange * compassRange
+    local banditCompassRangeSquared = banditCompassRange * banditCompassRange
     local compassMarkers = {}
-    local banditBrainAPI = rawget(_G, "BanditBrain")
-    local banditDetectionAvailable = type(banditBrainAPI) == "table"
-        and type(banditBrainAPI.Get) == "function"
     local stanceEnabled = {}
     local warnALifeNPCs = false
     for _, stance in ipairs(STANCE_PRIORITY) do
@@ -2517,7 +2609,15 @@ local function scanNearbyThreats()
     local disableSprinterAlerts = playerInVehicle and getOption("DisableSprinterAlertsInVehicle", true)
     local disableMutantAlerts = playerInVehicle and getOption("DisableMutantAlertsInVehicle", true)
     local disableALifeAlerts = playerInVehicle and getOption("DisableALifeAlertsInVehicle", true)
+    local disableBanditAlerts = playerInVehicle and getOption("DisableBanditAlertsInVehicle", true)
     if disableALifeAlerts then warnALifeNPCs = false end
+    local warnBandits = getOption("EnableBanditWarnings", true) and not disableBanditAlerts
+    local banditSameFloorOnly = getOption("BanditSameFloorOnly", true)
+    local banditRange = warnBandits and warningRange("BanditWarningDistance") or 0
+    local banditRangeSquared = banditRange * banditRange
+    local warnBanditAlarm = getOption("EnableBanditAlarm", false) and not disableBanditAlerts
+    local banditAlarmRange = warnBanditAlarm and banditAlarmDistance() or 0
+    local banditAlarmRangeSquared = banditAlarmRange * banditAlarmRange
     local warnRearZombies = getOption("EnableRearZombieWarning", true) and not disableZombieAlerts
     local warnSprinters = getOption("EnableSprinterWarning", true) and not disableSprinterAlerts
     local warnMutants = getOption("EnableMutantWarning", true) and not disableMutantAlerts
@@ -2527,20 +2627,22 @@ local function scanNearbyThreats()
         and getOption("EnableSprinterAlarm", true) and not disableSprinterAlerts
     local warnCloseHostileAlarm = getOption("EnableCloseHostileAlarm", false) and not disableALifeAlerts
     if not warnALifeNPCs and not warnRearZombies and not warnCloseHostileAlarm
-            and not warnSprinters and not warnMutants and not warnSprinterAlarm
+            and not warnSprinters and not warnMutants and not warnBandits and not warnBanditAlarm
+            and not warnSprinterAlarm
             and not warnMutantAlarm and not compassTracking then return end
 
     local project = ProjectALife
     if type(project) ~= "table" then
         project = nil
-        if not banditDetectionAvailable then
-            warnALifeNPCs = false
-            warnCloseHostileAlarm = false
-            compassTracking = false
-        end
+        warnALifeNPCs = false
+        compassALifeTracking = false
+        compassRange = 0
+        compassRangeSquared = 0
+        compassTracking = compassBanditTracking
     end
     if not warnALifeNPCs and not warnRearZombies and not warnCloseHostileAlarm
-            and not warnSprinters and not warnMutants and not warnSprinterAlarm
+            and not warnSprinters and not warnMutants and not warnBandits and not warnBanditAlarm
+            and not warnSprinterAlarm
             and not warnMutantAlarm and not compassTracking then return end
     local player = getSpecificPlayer(0)
     if player == nil or player:isDead() then return end
@@ -2593,7 +2695,8 @@ local function scanNearbyThreats()
     local rearAngleCos = math.cos(math.rad(rearAngle * 0.5))
     local scanRangeSquared = math.max(rangeSquared, compassRangeSquared, rearRangeSquared,
         closeHostileRangeSquared, sprinterRangeSquared, sprinterAlarmRangeSquared,
-        mutantSettings.rangeSquared, mutantSettings.alarmRangeSquared)
+        mutantSettings.rangeSquared, mutantSettings.alarmRangeSquared,
+        banditRangeSquared, banditAlarmRangeSquared, banditCompassRangeSquared)
     local showDirectionArrow = getOption("ShowDirectionArrow", true)
     local showFirearmWarning = getOption("ShowFirearmWarning", false)
     local ignoreFallenZombies = getOption("IgnoreFallenZombies", false)
@@ -2629,22 +2732,17 @@ local function scanNearbyThreats()
     for index = 0, list:size() - 1 do
         local shell = list:get(index)
         if shell ~= nil and not shell:isDead() then
-            local banditBrain
-            if banditDetectionAvailable then
-                local ok, brain = pcall(banditBrainAPI.Get, shell)
-                if ok and type(brain) == "table" and type(brain.program) == "table"
-                        and type(brain.weapons) == "table" then
-                    banditBrain = brain
-                end
-            end
+            local banditBrain, isBandit = banditBrainOf(shell)
             local x, y, z = shell:getX(), shell:getY(), shell:getZ()
             local dx, dy = x - px, y - py
             local distanceSquared = dx * dx + dy * dy
+            local banditFloorPass = not banditSameFloorOnly or math.abs(z - pz) < 0.5
             local nearbyFloor = math.abs(z - pz) <= 1
+                or ((warnBandits or warnBanditAlarm or compassBanditTracking) and not banditSameFloorOnly)
                 or ((warnSprinters or warnSprinterAlarm) and not sprinterSameFloorOnly)
                 or ((warnMutants or warnMutantAlarm) and not mutantSettings.sameFloorOnly)
             if nearbyFloor and distanceSquared <= scanRangeSquared then
-                local excluded = isStayWithMeCompanion(shell) or banditBrain ~= nil
+                local excluded = isStayWithMeCompanion(shell) or isBandit
                 local mutant = isMutant(shell)
                 local specialSettings = mutant and mutantSettings or sprinterSettings
                 local rearCandidate = false
@@ -2668,6 +2766,9 @@ local function scanNearbyThreats()
                 end
                 local closeHostileCandidate = warnCloseHostileAlarm
                     and distanceSquared <= closeHostileRangeSquared
+                local banditCloseHostileCandidate = closeHostileCandidate and not disableBanditAlerts
+                local banditAlarmCandidate = isBandit and warnBanditAlarm and banditFloorPass
+                    and distanceSquared <= banditAlarmRangeSquared
                 local specialWarningEnabled = mutant and warnMutants or (not mutant and warnSprinters)
                 local specialAlarmEnabled = mutant and warnMutantAlarm or (not mutant and warnSprinterAlarm)
                 local canBeSprinter = (specialWarningEnabled and distanceSquared <= specialSettings.rangeSquared)
@@ -2697,10 +2798,18 @@ local function scanNearbyThreats()
                     sprinterAlarmCandidate = sprinterAlarmCandidate and passesSprinterVisibility
                 end
                 local alifeCandidate = (warnALifeNPCs and distanceSquared <= rangeSquared)
-                    or (compassTracking and distanceSquared <= compassRangeSquared)
+                    or (compassALifeTracking and distanceSquared <= compassRangeSquared)
                     or closeHostileCandidate
+                local banditCandidate = isBandit and banditFloorPass and (
+                    (warnBandits and distanceSquared <= banditRangeSquared)
+                    or (compassBanditTracking and distanceSquared <= banditCompassRangeSquared)
+                    or banditAlarmCandidate
+                    or banditCloseHostileCandidate
+                )
+                local banditWarningCandidate = isBandit and warnBandits
+                    and banditFloorPass and distanceSquared <= banditRangeSquared
                 local uid
-                if banditBrain then
+                if banditCandidate then
                     uid = "bandit:" .. zombieAlertId(shell)
                 elseif project and (rearCandidate or alifeCandidate or sprinterCandidate
                         or sprinterAlarmCandidate) then
@@ -2750,32 +2859,42 @@ local function scanNearbyThreats()
                     alarmIDs[zombieAlertId(shell)] = true
                 end
 
-                if alifeCandidate and uid ~= nil and (not excluded or banditBrain ~= nil) then
+                if (alifeCandidate or banditCandidate) and uid ~= nil
+                        and (not excluded or isBandit) then
                     local record
                     local stance
-                    if banditBrain then
-                        local hostile = banditBrain.hostileP
-                        if hostile == nil then hostile = banditBrain.hostile end
-                        stance = hostile == true and "hostile" or "friendly"
+                    if isBandit then
+                        local hostile = banditBrain and banditBrain.hostileP
+                        if hostile == nil then hostile = banditBrain and banditBrain.hostile end
+                        stance = hostile == false and "friendly" or "hostile"
                     elseif project then
                         record = actorFor(project, uid)
                         if record then stance = stanceOf(project, record, player) end
                     end
                     if stance then
-                        if compassTracking and distanceSquared <= compassRangeSquared
-                                and STANCES[stance] then
+                        local showCompassMarker = isBandit and compassBanditTracking
+                            and distanceSquared <= banditCompassRangeSquared
+                            or not isBandit and compassALifeTracking
+                                and distanceSquared <= compassRangeSquared
+                        if showCompassMarker and STANCES[stance] then
                             compassMarkers[#compassMarkers + 1] = {
                                 id = uid,
                                 x = x,
                                 y = y,
                                 stance = stance,
                                 armed = carriesFirearm(project, shell),
+                                range = isBandit and banditCompassRange or compassRange,
                             }
                         end
-                        if closeHostileCandidate and stance == "hostile" then
+                        if closeHostileCandidate and stance == "hostile"
+                                and (not isBandit or not disableBanditAlerts) then
                             closeHostileNPCs[uid] = true
                         end
-                        if warnALifeNPCs and distanceSquared <= rangeSquared and stanceEnabled[stance] then
+                        if banditAlarmCandidate and stance == "hostile" then
+                            banditAlarmNPCs[uid] = true
+                        end
+                        if banditWarningCandidate or (not isBandit and warnALifeNPCs
+                                and distanceSquared <= rangeSquared and stanceEnabled[stance]) then
                             local threat = threatsByStance[stance]
                             if threat then
                                 threat.count = threat.count + 1
@@ -2885,6 +3004,8 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
         defaultSound = DEFAULT_SPRINTER_ALARM_SOUND
     elseif soundOption == "MutantAlarmSound" then
         defaultSound = DEFAULT_MUTANT_ALARM.sound
+    elseif soundOption == "BanditAlarmSound" then
+        defaultSound = DEFAULT_BANDIT_ALARM_SOUND
     end
     local index = math.floor(tonumber(selectedSound)
         or tonumber(getOption(soundOption or "AlarmSound", defaultSound)) or defaultSound)
@@ -2897,6 +3018,8 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
         defaultVolume = DEFAULT_SPRINTER_ALARM_VOLUME
     elseif volumeOption == "MutantAlarmVolume" then
         defaultVolume = DEFAULT_MUTANT_ALARM.volume
+    elseif volumeOption == "BanditAlarmVolume" then
+        defaultVolume = DEFAULT_BANDIT_ALARM_VOLUME
     end
     local volume = tonumber(selectedVolume)
         or tonumber(getOption(volumeOption or "AlarmVolume", defaultVolume))
@@ -2954,6 +3077,7 @@ local ALARM_PREVIEW_OPTIONS = {
     { name = "close-hostile", sound = "CloseHostileAlarmSound", volume = "CloseHostileAlarmVolume" },
     { name = "sprinter", sound = "SprinterAlarmSound", volume = "SprinterAlarmVolume" },
     { name = "mutant", sound = "MutantAlarmSound", volume = "MutantAlarmVolume" },
+    { name = "Bandits", sound = "BanditAlarmSound", volume = "BanditAlarmVolume" },
 }
 
 local function onAlarmPreviewKeyPressed(key)
@@ -3009,8 +3133,10 @@ local function updateWarning()
         sprinterAlarmZombieIDs = {}
         mutantAlarm.zombieIDs = {}
         closeHostileNPCs = {}
+        banditAlarmNPCs = {}
         lastAlarmSignature = ""
         lastCloseHostileNPCs = {}
+        lastBanditAlarmNPCs = {}
         lastSprinterAlarmZombieIDs = {}
         mutantAlarm.previousZombieIDs = {}
         if not errorLogged then
@@ -3024,6 +3150,7 @@ local function updateWarning()
     local alarmSoundsEnabled = getOption("EnableAlarmSound", true)
     local closeHostileAlarmEnabled = alarmSoundsEnabled
         and getOption("EnableCloseHostileAlarm", false)
+    local banditAlarmEnabled = alarmSoundsEnabled and getOption("EnableBanditAlarm", false)
     local sprinterAlarmEnabled = alarmSoundsEnabled and getOption("EnableSprinterAlarm", true)
     local mutantAlarmEnabled = alarmSoundsEnabled and getOption("EnableMutantAlarm", true)
     local closeHostileAlarmEntered = false
@@ -3031,6 +3158,15 @@ local function updateWarning()
         for uid in pairs(closeHostileNPCs) do
             if not lastCloseHostileNPCs[uid] then
                 closeHostileAlarmEntered = true
+                break
+            end
+        end
+    end
+    local banditAlarmEntered = false
+    if banditAlarmEnabled then
+        for uid in pairs(banditAlarmNPCs) do
+            if not lastBanditAlarmNPCs[uid] then
+                banditAlarmEntered = true
                 break
             end
         end
@@ -3055,18 +3191,21 @@ local function updateWarning()
     end
     if signature ~= "" and signature ~= lastAlarmSignature
             and alarmSoundsEnabled and not closeHostileAlarmEntered
-            and not sprinterAlarmEntered and not mutantAlarmEntered then
+            and not sprinterAlarmEntered and not mutantAlarmEntered and not banditAlarmEntered then
         playAlarmSound()
     end
     if mutantAlarmEntered then
         playAlarmSound("MutantAlarmSound", "MutantAlarmVolume")
     elseif sprinterAlarmEntered then
         playAlarmSound("SprinterAlarmSound", "SprinterAlarmVolume")
+    elseif banditAlarmEntered then
+        playAlarmSound("BanditAlarmSound", "BanditAlarmVolume")
     elseif closeHostileAlarmEntered then
         playAlarmSound("CloseHostileAlarmSound", "CloseHostileAlarmVolume")
     end
     lastAlarmSignature = signature
     lastCloseHostileNPCs = closeHostileAlarmEnabled and closeHostileNPCs or {}
+    lastBanditAlarmNPCs = banditAlarmEnabled and banditAlarmNPCs or {}
     lastSprinterAlarmZombieIDs = sprinterAlarmEnabled and sprinterAlarmZombieIDs or {}
     mutantAlarm.previousZombieIDs = mutantAlarmEnabled and mutantAlarm.zombieIDs or {}
 end

@@ -86,7 +86,7 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 [h2]Requirements and Compatibility[/h2]
 [list]
 [*]Project Zomboid Build 42.20+.
-[*]Project A-Life is required for Project A-Life NPC stance, faction, firearm, and close-hostile detection. Bandits NPCs are detected when Bandits is installed and use the existing stance settings.
+[*]Project A-Life is required for Project A-Life NPC stance, faction, firearm, and close-hostile detection. Bandits are detected separately when Bandits is installed; their alerts have independent enable, range, floor, and vehicle settings.
 [*]Rear-zombie and sprinter detection work independently without Project A-Life.
 [*]Viewpoint Compass is optional and enables camera-relative directional indicators and A-Life/Bandits NPC markers.
 [*]NeatUI_Framework is optional and provides alternative HUD styling.
@@ -99,7 +99,7 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 [*]Regular rear-zombie indicators blink within a configurable critical distance (1.5 tiles by default); low climbable fences do not block the default line-of-sight check.
 [*]Sprinter indicators cover all directions, transition from magenta to purple with distance, and blink within a configurable distance (4 tiles by default).
 [*]Set rear-zombie and sprinter indicator limits independently from 1 to 8 directions (2 each by default); each direction represents its nearest threat.
-[*]A-Life stance alerts are disabled by default while this alert system is being redesigned. When Viewpoint Compass is installed locally, nearby A-Life and Bandits NPC positions and stance colors can also appear on its compass; enable the marker option in Compass to activate this bridge. Bandits player hostility maps to Hostile; non-hostile Bandits map to Friendly.
+[*]A-Life stance alerts are disabled by default while this alert system is being redesigned. Bandits visual alerts are enabled by default and use their own range and filters. A separate hostile-only Bandits alarm can be enabled with its own distance, sound and volume. When Viewpoint Compass is installed locally, nearby A-Life and Bandits NPC positions and stance colors can also appear on its compass; enable the Bandits marker option in Compass to activate this bridge. Bandits player hostility maps to Hostile; non-hostile Bandits map to Friendly.
 [*]Stay With Me companions and Bandits NPCs are excluded from zombie and sprinter detection, including counts, indicators, and warning alarms.
 [*]The optional alert preview can show every A-Life stance and both radial indicator types without nearby threats.
 [*]Rear-zombie detection follows the camera heading when Viewpoint Compass is active, instead of the character's facing direction.
@@ -107,5 +107,5 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 
 Workshop ID: 3812396995
 Mod ID: 3812396995/ALifeThreatAlert"
-	"changenote"	"1.4.83: Detect Bandits NPCs as Hostile or Friendly using the existing A-Life alerts and compass markers."
+	"changenote"	"1.4.86: Added a configurable hostile Bandits alarm with its own range, sound, volume and preview."
 }
