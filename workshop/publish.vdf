@@ -107,5 +107,5 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 
 Workshop ID: 3812396995
 Mod ID: 3812396995/ALifeThreatAlert"
-	"changenote"	"1.4.86: Added a configurable hostile Bandits alarm with its own range, sound, volume and preview."
+	"changenote"	"1.4.87: Fixed Lua loading after adding Bandits alarm settings."
 }

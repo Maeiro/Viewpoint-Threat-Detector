@@ -2,5 +2,5 @@ name=Viewpoint Threat Detector
 id=3812396995/ALifeThreatAlert
 author=Maeiro
 description=Displays configurable alerts for nearby Project A-Life, Bandits NPCs, firearm carriers, sprinters, The Mutants, and zombies approaching from behind. Bandits have independent visual and sound alert settings, with optional Viewpoint Compass markers.
-modversion=1.4.86
+modversion=1.4.87
 versionMin=42.20

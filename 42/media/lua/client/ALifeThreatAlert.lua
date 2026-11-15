@@ -13,7 +13,6 @@ local DEFAULT_ALARM_SOUND = 2
 local DEFAULT_CLOSE_HOSTILE_ALARM_SOUND = 1
 local DEFAULT_SPRINTER_ALARM_SOUND = 4
 local DEFAULT_MUTANT_ALARM = { sound = 15, volume = 100 }
-local DEFAULT_BANDIT_ALARM_SOUND = DEFAULT_CLOSE_HOSTILE_ALARM_SOUND
 local DEFAULT_REAR_ZOMBIE_RANGE = 20
 local DEFAULT_SPRINTER_RANGE = 20
 local DEFAULT_SPRINTER_ALARM_DISTANCE = 10
@@ -24,7 +23,6 @@ local DEFAULT_RADIAL_INDICATOR_FAR_OPACITY = 35
 local DEFAULT_ALARM_VOLUME = 200
 local DEFAULT_CLOSE_HOSTILE_ALARM_VOLUME = 100
 local DEFAULT_SPRINTER_ALARM_VOLUME = 100
-local DEFAULT_BANDIT_ALARM_VOLUME = 100
 local DEFAULT_MAX_REAR_ZOMBIE_INDICATORS = 2
 local DEFAULT_MAX_SPRINTER_INDICATORS = 2
 local DEFAULT_ALARM_PREVIEW_KEY = 0
@@ -255,14 +253,14 @@ if PZAPI and PZAPI.ModOptions then
         "Bandits alarm sound",
         "Choose a distinct sound cue for hostile Bandits entering range."
     )
-    addAlarmSoundOptions(banditAlarmSoundOption, DEFAULT_BANDIT_ALARM_SOUND)
+    addAlarmSoundOptions(banditAlarmSoundOption, DEFAULT_CLOSE_HOSTILE_ALARM_SOUND)
     modOptions:addSlider(
         "BanditAlarmVolume",
         "Bandits alarm volume (%)",
         0,
         MAX_ALARM_VOLUME,
         10,
-        DEFAULT_BANDIT_ALARM_VOLUME,
+        DEFAULT_CLOSE_HOSTILE_ALARM_VOLUME,
         "Volume multiplier for the separate hostile Bandits alarm."
     )
 
@@ -1407,14 +1405,8 @@ local function warningRange(optionId)
     return math.max(MIN_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
 end
 
-local function closeHostileAlarmRange()
-    local value = tonumber(getOption("CloseHostileAlarmDistance", DEFAULT_CLOSE_HOSTILE_RANGE))
-    if not value then return DEFAULT_CLOSE_HOSTILE_RANGE end
-    return math.max(MIN_CLOSE_HOSTILE_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
-end
-
-local function banditAlarmDistance()
-    local value = tonumber(getOption("BanditAlarmDistance", DEFAULT_CLOSE_HOSTILE_RANGE))
+local function closeHostileAlarmRange(optionId)
+    local value = tonumber(getOption(optionId or "CloseHostileAlarmDistance", DEFAULT_CLOSE_HOSTILE_RANGE))
     if not value then return DEFAULT_CLOSE_HOSTILE_RANGE end
     return math.max(MIN_CLOSE_HOSTILE_RANGE, math.min(MAX_RANGE, math.floor(value + 0.5)))
 end
@@ -1462,7 +1454,12 @@ local function zombieAlertId(zombie)
     return tostring(zombie)
 end
 
-local function banditBrainOf(zombie)
+local banditState = {
+    alarmNPCs = {},
+    lastAlarmNPCs = {},
+}
+
+banditState.brainOf = function(zombie)
     local markerOk, isMarkedBandit = pcall(function()
         return zombie:getVariableBoolean("Bandit")
     end)
@@ -1850,8 +1847,6 @@ local sprinterAlarmZombieIDs = {}
 local mutantAlarm = { zombieIDs = {}, previousZombieIDs = {} }
 local closeHostileNPCs = {}
 local lastCloseHostileNPCs = {}
-local banditAlarmNPCs = {}
-local lastBanditAlarmNPCs = {}
 local lastSprinterAlarmZombieIDs = {}
 local errorLogged = false
 
@@ -2581,7 +2576,7 @@ local function scanNearbyThreats()
     sprinterAlarmZombieIDs = {}
     mutantAlarm.zombieIDs = {}
     closeHostileNPCs = {}
-    banditAlarmNPCs = {}
+    banditState.alarmNPCs = {}
     compassALifeBridge.markers = {}
     local compassRequested = compassALifeBridge.requested == true
     local compassALifeTracking = compassALifeBridge.alifeRequested
@@ -2616,7 +2611,7 @@ local function scanNearbyThreats()
     local banditRange = warnBandits and warningRange("BanditWarningDistance") or 0
     local banditRangeSquared = banditRange * banditRange
     local warnBanditAlarm = getOption("EnableBanditAlarm", false) and not disableBanditAlerts
-    local banditAlarmRange = warnBanditAlarm and banditAlarmDistance() or 0
+    local banditAlarmRange = warnBanditAlarm and closeHostileAlarmRange("BanditAlarmDistance") or 0
     local banditAlarmRangeSquared = banditAlarmRange * banditAlarmRange
     local warnRearZombies = getOption("EnableRearZombieWarning", true) and not disableZombieAlerts
     local warnSprinters = getOption("EnableSprinterWarning", true) and not disableSprinterAlerts
@@ -2732,7 +2727,7 @@ local function scanNearbyThreats()
     for index = 0, list:size() - 1 do
         local shell = list:get(index)
         if shell ~= nil and not shell:isDead() then
-            local banditBrain, isBandit = banditBrainOf(shell)
+            local banditBrain, isBandit = banditState.brainOf(shell)
             local x, y, z = shell:getX(), shell:getY(), shell:getZ()
             local dx, dy = x - px, y - py
             local distanceSquared = dx * dx + dy * dy
@@ -2891,7 +2886,7 @@ local function scanNearbyThreats()
                             closeHostileNPCs[uid] = true
                         end
                         if banditAlarmCandidate and stance == "hostile" then
-                            banditAlarmNPCs[uid] = true
+                            banditState.alarmNPCs[uid] = true
                         end
                         if banditWarningCandidate or (not isBandit and warnALifeNPCs
                                 and distanceSquared <= rangeSquared and stanceEnabled[stance]) then
@@ -3005,7 +3000,7 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
     elseif soundOption == "MutantAlarmSound" then
         defaultSound = DEFAULT_MUTANT_ALARM.sound
     elseif soundOption == "BanditAlarmSound" then
-        defaultSound = DEFAULT_BANDIT_ALARM_SOUND
+        defaultSound = DEFAULT_CLOSE_HOSTILE_ALARM_SOUND
     end
     local index = math.floor(tonumber(selectedSound)
         or tonumber(getOption(soundOption or "AlarmSound", defaultSound)) or defaultSound)
@@ -3019,7 +3014,7 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
     elseif volumeOption == "MutantAlarmVolume" then
         defaultVolume = DEFAULT_MUTANT_ALARM.volume
     elseif volumeOption == "BanditAlarmVolume" then
-        defaultVolume = DEFAULT_BANDIT_ALARM_VOLUME
+        defaultVolume = DEFAULT_CLOSE_HOSTILE_ALARM_VOLUME
     end
     local volume = tonumber(selectedVolume)
         or tonumber(getOption(volumeOption or "AlarmVolume", defaultVolume))
@@ -3072,22 +3067,21 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
     return true, sound, handle, volumeApplied, volumeError
 end
 
-local ALARM_PREVIEW_OPTIONS = {
-    { name = "regular", sound = "AlarmSound", volume = "AlarmVolume" },
-    { name = "close-hostile", sound = "CloseHostileAlarmSound", volume = "CloseHostileAlarmVolume" },
-    { name = "sprinter", sound = "SprinterAlarmSound", volume = "SprinterAlarmVolume" },
-    { name = "mutant", sound = "MutantAlarmSound", volume = "MutantAlarmVolume" },
-    { name = "Bandits", sound = "BanditAlarmSound", volume = "BanditAlarmVolume" },
-}
-
 local function onAlarmPreviewKeyPressed(key)
     local previewKey = tonumber(getOption("AlarmPreviewKey", DEFAULT_ALARM_PREVIEW_KEY))
     if not previewKey or previewKey == 0 or key ~= previewKey then return end
+    local previewOptions = {
+        { name = "regular", sound = "AlarmSound", volume = "AlarmVolume" },
+        { name = "close-hostile", sound = "CloseHostileAlarmSound", volume = "CloseHostileAlarmVolume" },
+        { name = "sprinter", sound = "SprinterAlarmSound", volume = "SprinterAlarmVolume" },
+        { name = "mutant", sound = "MutantAlarmSound", volume = "MutantAlarmVolume" },
+        { name = "Bandits", sound = "BanditAlarmSound", volume = "BanditAlarmVolume" },
+    }
     local playerOk, player = pcall(getPlayer)
     if not playerOk or player == nil then return end
 
     local previewIndex = math.floor(tonumber(getOption("AlarmPreviewType", 1)) or 1)
-    local preview = ALARM_PREVIEW_OPTIONS[previewIndex] or ALARM_PREVIEW_OPTIONS[1]
+    local preview = previewOptions[previewIndex] or previewOptions[1]
     local played, sound, handle, volumeApplied, errorMessage =
         playAlarmSound(preview.sound, preview.volume)
     local isPlaying = false
@@ -3133,10 +3127,10 @@ local function updateWarning()
         sprinterAlarmZombieIDs = {}
         mutantAlarm.zombieIDs = {}
         closeHostileNPCs = {}
-        banditAlarmNPCs = {}
+        banditState.alarmNPCs = {}
         lastAlarmSignature = ""
         lastCloseHostileNPCs = {}
-        lastBanditAlarmNPCs = {}
+        banditState.lastAlarmNPCs = {}
         lastSprinterAlarmZombieIDs = {}
         mutantAlarm.previousZombieIDs = {}
         if not errorLogged then
@@ -3164,8 +3158,8 @@ local function updateWarning()
     end
     local banditAlarmEntered = false
     if banditAlarmEnabled then
-        for uid in pairs(banditAlarmNPCs) do
-            if not lastBanditAlarmNPCs[uid] then
+        for uid in pairs(banditState.alarmNPCs) do
+            if not banditState.lastAlarmNPCs[uid] then
                 banditAlarmEntered = true
                 break
             end
@@ -3205,7 +3199,7 @@ local function updateWarning()
     end
     lastAlarmSignature = signature
     lastCloseHostileNPCs = closeHostileAlarmEnabled and closeHostileNPCs or {}
-    lastBanditAlarmNPCs = banditAlarmEnabled and banditAlarmNPCs or {}
+    banditState.lastAlarmNPCs = banditAlarmEnabled and banditState.alarmNPCs or {}
     lastSprinterAlarmZombieIDs = sprinterAlarmEnabled and sprinterAlarmZombieIDs or {}
     mutantAlarm.previousZombieIDs = mutantAlarmEnabled and mutantAlarm.zombieIDs or {}
 end
