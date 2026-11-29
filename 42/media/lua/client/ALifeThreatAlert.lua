@@ -132,6 +132,40 @@ local function isTextureDrawable(texture)
         and (not validOk or valid == true)
 end
 
+local function tryGetClientTexture(path)
+    local function tryGet(candidatePath)
+        local ok, texture = pcall(function()
+            if Texture and type(Texture.trygetTexture) == "function" then
+                return Texture.trygetTexture(candidatePath)
+            end
+            if type(getTexture) == "function" then
+                return getTexture(candidatePath)
+            end
+        end)
+        if not ok or not texture then return nil end
+
+        local errorTexture
+        if Texture and type(Texture.getErrorTexture) == "function" then
+            local errorOk, candidate = pcall(Texture.getErrorTexture)
+            errorTexture = errorOk and candidate or nil
+        end
+        if texture == errorTexture or not isTextureDrawable(texture) then return nil end
+        return texture
+    end
+
+    local texture = tryGet(path)
+    if texture then return texture end
+
+    local clientBootstrap = rawget(_G, "ViewpointThreatDetectorClient")
+    if type(clientBootstrap) ~= "table"
+            or type(clientBootstrap.getClientAssetPath) ~= "function" then
+        return nil
+    end
+    local pathOk, localPath = pcall(clientBootstrap.getClientAssetPath, path)
+    if not pathOk or type(localPath) ~= "string" or localPath == "" then return nil end
+    return tryGet(localPath)
+end
+
 local modOptions
 local getOption
 local playAlarmSound
@@ -1086,23 +1120,11 @@ local function rearZombieIndicatorTexture(radius, size)
         return nil
     end
 
-    local ok, loaded = pcall(function()
-        if Texture and type(Texture.trygetTexture) == "function" then
-            return Texture.trygetTexture(path)
-        end
-        return getTexture(path)
-    end)
-    local errorTexture
-    if Texture and type(Texture.getErrorTexture) == "function" then
-        local errorOk, candidate = pcall(Texture.getErrorTexture)
-        errorTexture = errorOk and candidate or nil
-    end
-    if ok and loaded then
-        if loaded ~= errorTexture and isTextureDrawable(loaded) then
-            rearZombieIndicatorTextureCache[path] = loaded
-            rearZombieIndicatorTextureRetryAt[path] = nil
-            return loaded
-        end
+    local loaded = tryGetClientTexture(path)
+    if loaded then
+        rearZombieIndicatorTextureCache[path] = loaded
+        rearZombieIndicatorTextureRetryAt[path] = nil
+        return loaded
     end
 
     if now then rearZombieIndicatorTextureRetryAt[path] = now + 1 end
@@ -1112,7 +1134,18 @@ end
 local function drawRearZombieIndicator(anchorX, anchorY, indicator, radius, key, blinkThreshold, sizeScale, displayColour)
     local iconSize = rearZombieIndicatorAssetSize()
     local texture = rearZombieIndicatorTexture(radius, iconSize)
-    if not texture then return false end
+    if not texture then
+        local angle = indicator.directionAngle
+        local colour = displayColour or indicator.colour
+        if angle == nil or type(colour) ~= "table" then return false end
+
+        local markerX = anchorX + math.sin(angle) * radius
+        local markerY = anchorY - math.cos(angle) * radius
+        local markerSize = math.max(16, math.floor(iconSize * (sizeScale or 1) * 0.2))
+        drawDirectionArrow(markerX, markerY, angle, colour, markerSize,
+            key .. "-texture-fallback")
+        return true
+    end
 
     local canvasRadius = math.floor((radius + 16 * iconSize / 100) * (sizeScale or 1))
     local layerX = math.floor(anchorX - canvasRadius)
@@ -1890,23 +1923,11 @@ local function typeIconTexture(kind)
         return nil
     end
 
-    local ok, loaded = pcall(function()
-        if Texture and type(Texture.trygetTexture) == "function" then
-            return Texture.trygetTexture(texturePath)
-        end
-        return getTexture(texturePath)
-    end)
-    local errorTexture
-    if Texture and type(Texture.getErrorTexture) == "function" then
-        local errorOk, candidate = pcall(Texture.getErrorTexture)
-        errorTexture = errorOk and candidate or nil
-    end
-    if ok and loaded then
-        if loaded ~= errorTexture and isTextureDrawable(loaded) then
-            typeIconTextureCache[texturePath] = loaded
-            typeIconTextureRetryAt[texturePath] = nil
-            return loaded
-        end
+    local loaded = tryGetClientTexture(texturePath)
+    if loaded then
+        typeIconTextureCache[texturePath] = loaded
+        typeIconTextureRetryAt[texturePath] = nil
+        return loaded
     end
 
     if now then typeIconTextureRetryAt[texturePath] = now + 1 end
@@ -3025,36 +3046,17 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
     stopAlarmAudio(activeAlarmSound)
     activeAlarmSound = nil
 
-    local uiSoundMuted = "unknown"
     local managerOk, soundManager = pcall(getSoundManager)
-    if managerOk and soundManager ~= nil then
-        local mutedOk, muted = pcall(function()
-            return soundManager:isUiSoundMuted()
-        end)
-        if mutedOk then uiSoundMuted = tostring(muted) end
-    end
-
-    if not managerOk or soundManager == nil then
-        print("[Viewpoint Threat Detector] Alarm playback failed: sound manager unavailable"
-            .. " event=" .. tostring(sound) .. " uiSoundMuted=" .. uiSoundMuted)
-        return false, soundManager
-    end
+    if not managerOk or soundManager == nil then return false, soundManager end
     local emitterOk, emitter = pcall(function()
         return soundManager:getUIEmitter()
     end)
-    if not emitterOk or emitter == nil then
-        print("[Viewpoint Threat Detector] Alarm playback failed: UI emitter unavailable"
-            .. " event=" .. tostring(sound) .. " uiSoundMuted=" .. uiSoundMuted)
-        return false, "UI emitter unavailable"
-    end
+    if not emitterOk or emitter == nil then return false, "UI emitter unavailable" end
 
     local ok, handle = pcall(function()
-        -- playSound broadcasts to multiplayer clients even when using the UI emitter.
-        return emitter:playSoundImpl(sound, false, nil)
+        return soundManager:playUISound(sound)
     end)
     if not ok or handle == nil or handle == 0 then
-        print("[Viewpoint Threat Detector] Alarm playback failed: " .. tostring(handle)
-            .. " event=" .. tostring(sound) .. " uiSoundMuted=" .. uiSoundMuted)
         return false, handle
     end
 
@@ -3062,10 +3064,6 @@ playAlarmSound = function(soundOption, volumeOption, selectedSound, selectedVolu
         emitter:setVolume(handle, volume / 100)
     end)
     activeAlarmSound = { emitter = emitter, handle = handle }
-    if not volumeApplied then
-        print("[Viewpoint Threat Detector] Alarm volume failed: " .. tostring(volumeError)
-            .. " event=" .. tostring(sound))
-    end
     return true, sound, handle, volumeApplied, volumeError
 end
 
@@ -3084,28 +3082,7 @@ local function onAlarmPreviewKeyPressed(key)
 
     local previewIndex = math.floor(tonumber(getOption("AlarmPreviewType", 1)) or 1)
     local preview = previewOptions[previewIndex] or previewOptions[1]
-    local played, sound, handle, volumeApplied, errorMessage =
-        playAlarmSound(preview.sound, preview.volume)
-    local isPlaying = false
-    if activeAlarmSound then
-        local isPlayingOk, result = pcall(function()
-            return activeAlarmSound.emitter:isPlaying(activeAlarmSound.handle)
-        end)
-        isPlaying = isPlayingOk and tostring(result) or "unknown"
-    end
-    local soundManagerOk, soundManager = pcall(getSoundManager)
-    local uiSoundMuted = "unknown"
-    if soundManagerOk and soundManager ~= nil then
-        local mutedOk, muted = pcall(function()
-            return soundManager:isUiSoundMuted()
-        end)
-        if mutedOk then uiSoundMuted = tostring(muted) end
-    end
-    print("[Viewpoint Threat Detector] In-game alarm preview: target=" .. preview.name
-        .. " event=" .. tostring(sound) .. " handle=" .. tostring(handle)
-        .. " volumeApplied=" .. tostring(volumeApplied) .. " isPlaying=" .. tostring(isPlaying)
-        .. " uiSoundMuted=" .. uiSoundMuted .. " error=" .. tostring(errorMessage)
-        .. " played=" .. tostring(played))
+    playAlarmSound(preview.sound, preview.volume)
 end
 
 if Events and Events.OnKeyPressed then

@@ -110,9 +110,10 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 [*]Stay With Me companions and Bandits NPCs are excluded from zombie and sprinter detection, including counts, indicators, and warning alarms.
 [*]The optional alert preview can show every A-Life stance and both radial indicator types without nearby threats.
 [*]Rear-zombie detection follows the camera heading when Viewpoint Compass is active, instead of the character's facing direction.
+[*]Fixed client-side alarm playback in multiplayer; each player now hears their own alerts locally.
 [/list]
 
 Workshop ID: 3812396995
 Mod ID: 3812396995/ALifeThreatAlert"
-	"changenote"	"1.4.88: Added client-side multiplayer loading; the server no longer needs Viewpoint Threat Detector enabled."
+	"changenote"	"1.4.89: Fixed local alarm playback for clients in multiplayer."
 }
