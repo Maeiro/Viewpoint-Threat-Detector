@@ -1,6 +1,10 @@
 name=Viewpoint Threat Detector
 id=3812396995/ALifeThreatAlert
 author=Maeiro
-description=Displays configurable alerts for nearby Project A-Life, Bandits NPCs, firearm carriers, sprinters, The Mutants, and zombies approaching from behind. Bandits have independent visual and sound alert settings, with optional Viewpoint Compass markers.
-modversion=1.4.87
+description=Displays configurable alerts for nearby Project A-Life, Bandits NPCs, firearm carriers, sprinters, The Mutants, and zombies approaching from behind. Supports client-side multiplayer loading with optional Viewpoint Compass markers.
+modversion=1.4.88
 versionMin=42.20
+require=\ZombieBuddy
+ZBVersionMin=2.3.0
+javaJarFile=media/java/client/ViewpointThreatDetector.jar
+javaPkgName=maeiro.viewpointthreatdetector

@@ -86,10 +86,17 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 [h2]Requirements and Compatibility[/h2]
 [list]
 [*]Project Zomboid Build 42.20+.
+[*]ZombieBuddy 2.3.0 or newer is required for client-side multiplayer loading.
 [*]Project A-Life is required for Project A-Life NPC stance, faction, firearm, and close-hostile detection. Bandits are detected separately when Bandits is installed; their alerts have independent enable, range, floor, and vehicle settings.
 [*]Rear-zombie and sprinter detection work independently without Project A-Life.
 [*]Viewpoint Compass is optional and enables camera-relative directional indicators and A-Life/Bandits NPC markers.
 [*]NeatUI_Framework is optional and provides alternative HUD styling.
+[/list]
+
+[h2]Multiplayer Client-Side Use[/h2]
+[list]
+[*]Each player who wants alerts installs and enables Viewpoint Threat Detector on their client; the server does not need to install or list this mod.
+[*]Detection runs locally against entities available to each client. Mods providing zombies or NPCs keep their own multiplayer server requirements.
 [/list]
 
 [h2]Latest features[/h2]
@@ -107,5 +114,5 @@ Detect nearby A-Life NPCs, approaching zombies, and dangerous sprinters through 
 
 Workshop ID: 3812396995
 Mod ID: 3812396995/ALifeThreatAlert"
-	"changenote"	"1.4.87: Fixed Lua loading after adding Bandits alarm settings."
+	"changenote"	"1.4.88: Added client-side multiplayer loading; the server no longer needs Viewpoint Threat Detector enabled."
 }

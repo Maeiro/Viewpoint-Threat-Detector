@@ -1,3 +1,5 @@
+if rawget(_G, "ViewpointThreatDetectorLuaLoaded") then return end
+
 require "PZAPI/ModOptions"
 require "ISUI/ISUIElement"
 
@@ -3301,3 +3303,5 @@ end
 if Events and Events.OnPostUIDraw then
     Events.OnPostUIDraw.Add(drawAlertPreview)
 end
+
+rawset(_G, "ViewpointThreatDetectorLuaLoaded", true)
